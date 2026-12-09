@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-to-redis-sql
+  namespace: flink
+data:
+  job.sql: |
+    CREATE TABLE postgres_customer_discounts (
+        customer_id STRING NOT NULL,
+        discount DECIMAL(5, 2) NOT NULL,
+        PRIMARY KEY (customer_id) NOT ENFORCED
+    ) WITH (
+        'connector' = 'postgres-cdc',
+        'hostname' = 'host.docker.internal',
+        'port' = '54321',
+        'username' = 'postgres',
+        'password' = 'postgres',
+        'database-name' = 'postgres',
+        'schema-name' = 'public',
+        'table-name' = 'customer_discounts',
+        'decoding.plugin.name' = 'pgoutput',
+        'slot.name' = 'part11_discounts',
+        'debezium.publication.name' = 'part11_discounts',
+        'debezium.publication.autocreate.mode' = 'filtered',
+        'scan.startup.mode' = 'initial',
+        'changelog-mode' = 'upsert'
+    );
+
+    CREATE TABLE redis_customer_discounts (
+        customer_id STRING NOT NULL,
+        discount STRING,
+        PRIMARY KEY (customer_id) NOT ENFORCED
+    ) WITH (
+        'connector' = 'redis',
+        'host' = 'host.docker.internal',
+        'port' = '6379',
+        'redis-mode' = 'single',
+        'command' = 'set',
+        'value.data.structure' = 'column'
+    );
+
+    INSERT INTO redis_customer_discounts
+    SELECT customer_id, CAST(discount AS STRING)
+    FROM postgres_customer_discounts;
